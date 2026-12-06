@@ -15,7 +15,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.2-Tradegate-GDrive")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.5-Tradegate-GDrive-Gemini")
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,68 +32,68 @@ DEFAULT_GDRIVE_FOLDER_ID = "1Ty79vWzXZFJXU0MBakNoVyoFW3SVTef_"
 
 # Stammdaten-Mapping: WKN / Ticker / Alias -> ISIN + Offizieller Name + Yahoo-Fallback
 SECURITY_MASTER_DB = {
-    "NVDA": {"isin": "US67066G1040", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "918422": {"isin": "US67066G1040", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US67066G1040": {"isin": "US67066G1040", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "NVD.DE": {"isin": "US67066G1040", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "NVDA": {"isin": "US67066G1040", "wkn": "918422", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "918422": {"isin": "US67066G1040", "wkn": "918422", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US67066G1040": {"isin": "US67066G1040", "wkn": "918422", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "NVD.DE": {"isin": "US67066G1040", "wkn": "918422", "name": "NVIDIA Corp.", "yahoo": "NVD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "GOOGL": {"isin": "US02079K3059", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "A14Y6F": {"isin": "US02079K3059", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US02079K3059": {"isin": "US02079K3059", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "ABEC.DE": {"isin": "US02079K3059", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "GOOGL": {"isin": "US02079K3059", "wkn": "A14Y6F", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "A14Y6F": {"isin": "US02079K3059", "wkn": "A14Y6F", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US02079K3059": {"isin": "US02079K3059", "wkn": "A14Y6F", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "ABEC.DE": {"isin": "US02079K3059", "wkn": "A14Y6F", "name": "Alphabet Inc. (Class A)", "yahoo": "ABEC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "RHM.DE": {"isin": "DE0007030009", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
-    "RHM": {"isin": "DE0007030009", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
-    "703000": {"isin": "DE0007030009", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
-    "DE0007030009": {"isin": "DE0007030009", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
+    "RHM.DE": {"isin": "DE0007030009", "wkn": "703000", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
+    "RHM": {"isin": "DE0007030009", "wkn": "703000", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
+    "703000": {"isin": "DE0007030009", "wkn": "703000", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
+    "DE0007030009": {"isin": "DE0007030009", "wkn": "703000", "name": "Rheinmetall AG", "yahoo": "RHM.DE", "country": "Deutschland", "sector": "Industrie / Rüstung", "type": "Aktie"},
 
-    "SAP.DE": {"isin": "DE0007164600", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
-    "SAP": {"isin": "DE0007164600", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
-    "716460": {"isin": "DE0007164600", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
-    "DE0007164600": {"isin": "DE0007164600", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
+    "SAP.DE": {"isin": "DE0007164600", "wkn": "716460", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
+    "SAP": {"isin": "DE0007164600", "wkn": "716460", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
+    "716460": {"isin": "DE0007164600", "wkn": "716460", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
+    "DE0007164600": {"isin": "DE0007164600", "wkn": "716460", "name": "SAP SE", "yahoo": "SAP.DE", "country": "Deutschland", "sector": "Technologie", "type": "Aktie"},
 
-    "PLTR": {"isin": "US69608A1088", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "A2QA4J": {"isin": "US69608A1088", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US69608A1088": {"isin": "US69608A1088", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "PLTR": {"isin": "US69608A1088", "wkn": "A2QA4J", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "A2QA4J": {"isin": "US69608A1088", "wkn": "A2QA4J", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US69608A1088": {"isin": "US69608A1088", "wkn": "A2QA4J", "name": "Palantir Technologies Inc.", "yahoo": "PTX.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "ASML": {"isin": "NL0010273215", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
-    "A1J4U4": {"isin": "NL0010273215", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
-    "NL0010273215": {"isin": "NL0010273215", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
+    "ASML": {"isin": "NL0010273215", "wkn": "A1J4U4", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
+    "A1J4U4": {"isin": "NL0010273215", "wkn": "A1J4U4", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
+    "NL0010273215": {"isin": "NL0010273215", "wkn": "A1J4U4", "name": "ASML Holding N.V.", "yahoo": "ASME.DE", "country": "Europa (ex DE)", "sector": "Technologie", "type": "Aktie"},
 
-    "AVGO": {"isin": "US11135F1012", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "A2JG9Z": {"isin": "US11135F1012", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US11135F1012": {"isin": "US11135F1012", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "AVGO": {"isin": "US11135F1012", "wkn": "A2JG9Z", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "A2JG9Z": {"isin": "US11135F1012", "wkn": "A2JG9Z", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US11135F1012": {"isin": "US11135F1012", "wkn": "A2JG9Z", "name": "Broadcom Inc.", "yahoo": "1YD.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "MUV2.DE": {"isin": "DE0008430026", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
-    "843002": {"isin": "DE0008430026", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
-    "DE0008430026": {"isin": "DE0008430026", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
+    "MUV2.DE": {"isin": "DE0008430026", "wkn": "843002", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
+    "843002": {"isin": "DE0008430026", "wkn": "843002", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
+    "DE0008430026": {"isin": "DE0008430026", "wkn": "843002", "name": "Münchener Rück AG", "yahoo": "MUV2.DE", "country": "Deutschland", "sector": "Finanzen", "type": "Aktie"},
 
-    "AAPL": {"isin": "US0378331005", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "865985": {"isin": "US0378331005", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US0378331005": {"isin": "US0378331005", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "AAPL": {"isin": "US0378331005", "wkn": "865985", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "865985": {"isin": "US0378331005", "wkn": "865985", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US0378331005": {"isin": "US0378331005", "wkn": "865985", "name": "Apple Inc.", "yahoo": "APC.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "MSFT": {"isin": "US5949181045", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "870747": {"isin": "US5949181045", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US5949181045": {"isin": "US5949181045", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "MSFT": {"isin": "US5949181045", "wkn": "870747", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "870747": {"isin": "US5949181045", "wkn": "870747", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US5949181045": {"isin": "US5949181045", "wkn": "870747", "name": "Microsoft Corp.", "yahoo": "MSF.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "AMZN": {"isin": "US0231351067", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
-    "906866": {"isin": "US0231351067", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
-    "US0231351067": {"isin": "US0231351067", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "AMZN": {"isin": "US0231351067", "wkn": "906866", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "906866": {"isin": "US0231351067", "wkn": "906866", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "US0231351067": {"isin": "US0231351067", "wkn": "906866", "name": "Amazon.com Inc.", "yahoo": "AMZ.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
 
-    "TSLA": {"isin": "US88160R1014", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
-    "A1CX3T": {"isin": "US88160R1014", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
-    "US88160R1014": {"isin": "US88160R1014", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "TSLA": {"isin": "US88160R1014", "wkn": "A1CX3T", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "A1CX3T": {"isin": "US88160R1014", "wkn": "A1CX3T", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
+    "US88160R1014": {"isin": "US88160R1014", "wkn": "A1CX3T", "name": "Tesla Inc.", "yahoo": "TL0.DE", "country": "USA", "sector": "Konsumgüter", "type": "Aktie"},
 
-    "META": {"isin": "US30303M1027", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "A1JWVX": {"isin": "US30303M1027", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
-    "US30303M1027": {"isin": "US30303M1027", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "META": {"isin": "US30303M1027", "wkn": "A1JWVX", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "A1JWVX": {"isin": "US30303M1027", "wkn": "A1JWVX", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
+    "US30303M1027": {"isin": "US30303M1027", "wkn": "A1JWVX", "name": "Meta Platforms Inc.", "yahoo": "FB2A.DE", "country": "USA", "sector": "Technologie", "type": "Aktie"},
 
-    "A1JX52": {"isin": "IE00B3RBWM25", "name": "Vanguard FTSE All-World UCITS ETF (Dist)", "yahoo": "VGWL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
-    "IE00B3RBWM25": {"isin": "IE00B3RBWM25", "name": "Vanguard FTSE All-World UCITS ETF (Dist)", "yahoo": "VGWL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
-    "A2PKXG": {"isin": "IE00BK5BQT80", "name": "Vanguard FTSE All-World UCITS ETF (Acc)", "yahoo": "VWCE.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
-    "IE00BK5BQT80": {"isin": "IE00BK5BQT80", "name": "Vanguard FTSE All-World UCITS ETF (Acc)", "yahoo": "VWCE.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
-    "A0RPWH": {"isin": "IE00B4L5Y983", "name": "iShares Core MSCI World UCITS ETF", "yahoo": "EUNL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
-    "IE00B4L5Y983": {"isin": "IE00B4L5Y983", "name": "iShares Core MSCI World UCITS ETF", "yahoo": "EUNL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "A1JX52": {"isin": "IE00B3RBWM25", "wkn": "A1JX52", "name": "Vanguard FTSE All-World UCITS ETF (Dist)", "yahoo": "VGWL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "IE00B3RBWM25": {"isin": "IE00B3RBWM25", "wkn": "A1JX52", "name": "Vanguard FTSE All-World UCITS ETF (Dist)", "yahoo": "VGWL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "A2PKXG": {"isin": "IE00BK5BQT80", "wkn": "A2PKXG", "name": "Vanguard FTSE All-World UCITS ETF (Acc)", "yahoo": "VWCE.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "IE00BK5BQT80": {"isin": "IE00BK5BQT80", "wkn": "A2PKXG", "name": "Vanguard FTSE All-World UCITS ETF (Acc)", "yahoo": "VWCE.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "A0RPWH": {"isin": "IE00B4L5Y983", "wkn": "A0RPWH", "name": "iShares Core MSCI World UCITS ETF", "yahoo": "EUNL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
+    "IE00B4L5Y983": {"isin": "IE00B4L5Y983", "wkn": "A0RPWH", "name": "iShares Core MSCI World UCITS ETF", "yahoo": "EUNL.DE", "country": "Global", "sector": "Breit gestreut (Welt)", "type": "ETF"},
 }
 
 LOOKTHROUGH_DATABASE = {
@@ -189,7 +189,7 @@ def load_from_gdrive() -> dict | None:
     return json.loads(fh.read().decode("utf-8"))
 
 # ==========================================
-# TRADEGATE + YAHOO HYBRID-KURSABFRAGE
+# OPENFIGI + TRADEGATE + YAHOO HYBRID-KURSABFRAGE
 # ==========================================
 def parse_german_float(val) -> float | None:
     if val is None:
@@ -202,6 +202,57 @@ def parse_german_float(val) -> float | None:
         return num if num > 0 else None
     except ValueError:
         return None
+
+def lookup_openfigi_backend(identifier: str) -> dict:
+    """Übersetzt jede ISIN oder WKN über Bloomberg OpenFIGI in offiziellen Namen und Ticker."""
+    clean = identifier.strip().upper()
+    if len(clean) == 12 and clean[:2].isalpha():
+        payload = [{"idType": "ID_ISIN", "idValue": clean}]
+    elif len(clean) == 6 and clean.isalnum():
+        payload = [{"idType": "ID_WKN", "idValue": clean}]
+    else:
+        return {}
+
+    try:
+        r = requests.post(
+            "https://api.openfigi.com/v3/mapping",
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=4
+        )
+        if not r.ok:
+            return {}
+        data = r.json()
+        entries = data[0].get("data", []) if isinstance(data, list) and data else []
+        if not entries:
+            return {}
+
+        is_eu = clean.startswith(("DE", "NL", "FR", "IT", "ES", "AT"))
+        preferred = None
+        if is_eu:
+            preferred = next((e for e in entries if e.get("exchCode") in ("GR", "GF", "GY")), None)
+        else:
+            preferred = next((e for e in entries if e.get("exchCode") in ("US", "UW", "UN")), None)
+        if not preferred:
+            preferred = entries[0]
+
+        ticker = (preferred.get("ticker") or "").upper().strip()
+        exch = (preferred.get("exchCode") or "").upper()
+        if ticker and exch in ("GR", "GF", "GY", "GD", "GM", "GS") and not ticker.endswith(".DE"):
+            ticker = f"{ticker}.DE"
+        elif ticker and exch == "NA" and not ticker.endswith(".AS"):
+            ticker = f"{ticker}.AS"
+        elif ticker and exch == "FP" and not ticker.endswith(".PA"):
+            ticker = f"{ticker}.PA"
+
+        return {
+            "name": (preferred.get("name") or "").strip(),
+            "ticker": ticker or None,
+            "isin": clean if len(clean) == 12 else None,
+            "wkn": clean if len(clean) == 6 else None
+        }
+    except Exception:
+        return {}
 
 def fetch_tradegate_quote(isin: str) -> dict | None:
     """Fragt Live-Euro-Kurse direkt von Tradegate (07:30 - 22:00 Uhr) ab."""
@@ -258,7 +309,6 @@ def yahoo_search_metadata(query: str) -> dict:
         if r.ok:
             quotes = r.json().get("quotes", [])
             if quotes:
-                # Bevorzuge deutsche Börsenplätze (.DE), falls vorhanden
                 de_match = next((q for q in quotes if str(q.get("symbol", "")).endswith(".DE")), None)
                 best = de_match or quotes[0]
                 return {
@@ -276,13 +326,18 @@ def resolve_security_info(identifier: str) -> dict:
         return SECURITY_MASTER_DB[clean].copy()
 
     isin = clean if (len(clean) == 12 and clean[:2].isalpha()) else None
-    meta = yahoo_search_metadata(clean)
-    yahoo_sym = meta.get("symbol") or clean
-    name = meta.get("name") or clean
+    wkn = clean if (len(clean) == 6 and clean.isalnum()) else None
+
+    figi = lookup_openfigi_backend(clean)
+    meta = yahoo_search_metadata(figi.get("ticker") or clean)
+
+    yahoo_sym = figi.get("ticker") or meta.get("symbol") or clean
+    name = figi.get("name") or meta.get("name") or clean
     sec_type = meta.get("type") or ("Fonds" if clean.startswith(("DE000", "LU")) else "Aktie")
 
     return {
         "isin": isin,
+        "wkn": wkn,
         "name": name,
         "yahoo": yahoo_sym,
         "country": "Deutschland" if yahoo_sym.endswith(".DE") else "Global",
@@ -298,9 +353,11 @@ def fetch_single_quote(identifier: str):
     if sec.get("isin"):
         tg_res = fetch_tradegate_quote(sec["isin"])
         if tg_res and tg_res.get("status") == "success":
+            tg_res["name"] = sec.get("name") or orig_id
+            tg_res["symbol"] = sec.get("yahoo") or orig_id
             return orig_id, tg_res
 
-    # 2. Sekundär: Yahoo Finance Fallback (bevorzugt .DE Euro-Ticker)
+    # 2. Sekundär: Yahoo Finance Fallback
     yahoo_sym = sec.get("yahoo") or orig_id
     try:
         ticker = yf.Ticker(yahoo_sym)
@@ -317,6 +374,8 @@ def fetch_single_quote(identifier: str):
                     "price": round(float(price), 2),
                     "changePct": round(float(chg), 2),
                     "currency": cur,
+                    "name": sec.get("name") or orig_id,
+                    "symbol": yahoo_sym,
                     "source": "Yahoo"
                 }
             return orig_id, {"status": "not_found"}
@@ -335,6 +394,8 @@ def fetch_single_quote(identifier: str):
             "price": round(current_price, 2),
             "changePct": round(chg_pct, 2),
             "currency": cur,
+            "name": sec.get("name") or orig_id,
+            "symbol": yahoo_sym,
             "source": "Yahoo"
         }
     except Exception as ex:
@@ -342,16 +403,82 @@ def fetch_single_quote(identifier: str):
         return orig_id, {"status": "error", "message": str(ex)}
 
 # ==========================================
+# GEMINI KI-BEWERTUNG (MIT GOOGLE SEARCH GROUNDING)
+# ==========================================
+def call_gemini_api_server(prompt_text: str) -> dict | None:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    for model_name in models_to_try:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"parts": [{"text": prompt_text}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {
+                    "temperature": 0.25,
+                    "maxOutputTokens": 1200
+                }
+            }
+            r = requests.post(url, json=payload, timeout=18)
+            if not r.ok:
+                logger.warning("Gemini API (%s) HTTP %s: %s", model_name, r.status_code, r.text[:200])
+                continue
+
+            data = r.json()
+            candidates = data.get("candidates", [])
+            if not candidates:
+                continue
+            parts = candidates[0].get("content", {}).get("parts", [])
+            text_out = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+            if text_out:
+                return {"text": text_out, "model": model_name}
+        except Exception as e:
+            logger.warning("Gemini Request Fehler (%s): %s", model_name, e)
+    return None
+
+# ==========================================
 # API ENDPUNKTE
 # ==========================================
 @app.get("/")
 def health_check():
     gdrive_configured = bool(os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip())
+    gemini_configured = bool(os.environ.get("GEMINI_API_KEY", "").strip())
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.2-Tradegate-GDrive",
-        "gdrive_connected": gdrive_configured
+        "version": "3.5-Tradegate-GDrive-Gemini",
+        "gdrive_connected": gdrive_configured,
+        "gemini_connected": gemini_configured
+    }
+
+@app.post("/gemini-analyze")
+async def gemini_analyze(request: Request):
+    """Führt im Hintergrund die Gemini-Aktienbewertung inkl. Google-Search-Grounding aus."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY ist auf dem Render-Server noch nicht hinterlegt."
+        )
+
+    payload = await request.json()
+    prompt_text = payload.get("prompt", "").strip()
+    if not prompt_text:
+        ticker = payload.get("ticker", "")
+        name = payload.get("name", ticker)
+        prompt_text = f"Analysiere die Aktie {name} ({ticker}) fundamental, technisch und nachrichtenseitig."
+
+    res = call_gemini_api_server(prompt_text)
+    if not res:
+        raise HTTPException(status_code=502, detail="Gemini API lieferte keine gültige Antwort.")
+
+    return {
+        "status": "success",
+        "model": res["model"],
+        "text": res["text"]
     }
 
 @app.post("/save-portfolio")
@@ -415,6 +542,9 @@ def quote_deep(query: str = ""):
         price = quote_res.get("price") if quote_res.get("status") == "success" else None
         return {
             "status": "success",
+            "ticker": clean,
+            "isin": clean if len(clean) == 12 else None,
+            "wkn": clean if len(clean) == 6 else None,
             "name": base["name"],
             "type": base["type"],
             "country": base["country"],
@@ -427,36 +557,52 @@ def quote_deep(query: str = ""):
     sec = resolve_security_info(clean)
     _, quote_res = fetch_single_quote(clean)
 
+    yahoo_sym = sec.get("yahoo") or clean
     name = sec.get("name") or clean
     cur = quote_res.get("currency") or "EUR"
     price = quote_res.get("price") if quote_res.get("status") == "success" else None
+    change_pct = quote_res.get("changePct") if quote_res.get("status") == "success" else None
     country = sec.get("country", "Global")
     sector = sec.get("sector", "Technologie")
     sec_type = sec.get("type", "Aktie")
 
-    # Zusätzliche Metadaten über yfinance versuchen, falls Name noch dem Kürzel entspricht
-    if name == clean:
-        try:
-            t = yf.Ticker(sec.get("yahoo") or clean)
-            info = t.info or {}
-            name = info.get("longName") or info.get("shortName") or clean
-            c_raw = info.get("country")
-            if c_raw in ["United States", "US"]:
-                country = "USA"
-            elif c_raw == "Germany":
-                country = "Deutschland"
-            if info.get("sector"):
-                sector = info.get("sector")
-        except Exception:
-            pass
+    extra_metrics = {}
+    try:
+        t = yf.Ticker(yahoo_sym)
+        info = t.info or {}
+        if name == clean or len(name) <= 6:
+            name = info.get("longName") or info.get("shortName") or name
+        c_raw = info.get("country")
+        if c_raw in ["United States", "US"]:
+            country = "USA"
+        elif c_raw == "Germany":
+            country = "Deutschland"
+        if info.get("sector"):
+            sector = info.get("sector")
+        extra_metrics = {
+            "peRatio": info.get("forwardPE") or info.get("trailingPE"),
+            "dividendYield": info.get("dividendYield"),
+            "fiftyTwoWeekHigh": info.get("fiftyTwoWeekHigh"),
+            "fiftyTwoWeekLow": info.get("fiftyTwoWeekLow"),
+            "targetMeanPrice": info.get("targetMeanPrice"),
+            "revenueGrowth": info.get("revenueGrowth"),
+            "profitMargins": info.get("profitMargins"),
+        }
+    except Exception:
+        pass
 
     return {
         "status": "success",
+        "ticker": yahoo_sym,
+        "isin": sec.get("isin"),
+        "wkn": sec.get("wkn"),
         "name": name,
         "type": sec_type,
         "country": country,
         "currency": cur,
         "sector": sector,
         "price": round(float(price), 2) if price else None,
-        "source": quote_res.get("source", "Hybrid")
+        "changePct": change_pct,
+        "source": quote_res.get("source", "Hybrid"),
+        **extra_metrics
     }
