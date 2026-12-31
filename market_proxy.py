@@ -606,3 +606,80 @@ def quote_deep(query: str = ""):
         "source": quote_res.get("source", "Hybrid"),
         **extra_metrics
     }
+
+@app.get("/history")
+def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
+    clean = query.strip().upper()
+    if not clean:
+        raise HTTPException(status_code=400, detail="Keine Query angegeben")
+
+    sec = resolve_security_info(clean)
+    candidates = []
+    for cand in [
+        sec.get("yahoo"),
+        clean if not (len(clean) == 12 and clean[:2].isalpha()) else None,
+        sec.get("yahoo").split(".")[0] if sec.get("yahoo") and "." in sec.get("yahoo") else None,
+    ]:
+        if cand and cand.upper() not in candidates:
+            candidates.append(cand.upper())
+
+    valid_ranges = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
+    valid_intervals = {"1d", "1wk"}
+    safe_range = range if range in valid_ranges else "1y"
+    safe_interval = interval if interval in valid_intervals else "1d"
+
+    for sym in candidates:
+        try:
+            t = yf.Ticker(sym)
+            hist = t.history(period=safe_range, interval=safe_interval)
+            if hist is None or hist.empty or "Close" not in hist:
+                continue
+
+            closes = [round(float(x), 4) for x in hist["Close"].dropna().tolist() if float(x) > 0]
+            if len(closes) < 30:
+                continue
+
+            cur = "EUR" if sym.endswith(".DE") else "USD"
+            try:
+                fast_cur = getattr(t.fast_info, "currency", None)
+                if fast_cur:
+                    cur = str(fast_cur).upper()
+            except Exception:
+                pass
+
+            if cur == "GBP" and any(c < 5 for c in closes[:5]) is False:
+                pass
+            raw_cur = ""
+            try:
+                raw_cur = str(getattr(t.fast_info, "currency", "") or "")
+            except Exception:
+                raw_cur = ""
+            if raw_cur == "GBp":
+                closes = [round(c / 100.0, 4) for c in closes]
+                cur = "GBP"
+
+            return {
+                "ok": True,
+                "query": clean,
+                "symbol": sym,
+                "name": sec.get("name") or sym,
+                "isin": sec.get("isin"),
+                "wkn": sec.get("wkn"),
+                "currency": cur,
+                "closes": closes,
+                "source": "yfinance-proxy",
+            }
+        except Exception as ex:
+            logger.warning("History-Fehler für %s (%s): %s", clean, sym, ex)
+
+    return {
+        "ok": False,
+        "query": clean,
+        "symbol": candidates[0] if candidates else clean,
+        "name": sec.get("name") or clean,
+        "isin": sec.get("isin"),
+        "wkn": sec.get("wkn"),
+        "currency": "EUR" if (candidates and candidates[0].endswith(".DE")) else "USD",
+        "closes": [],
+        "source": "yfinance-proxy",
+    }
