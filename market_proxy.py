@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8.1-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8.2-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
 
 app.add_middleware(
     CORSMiddleware,
@@ -601,7 +601,7 @@ def health_check():
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.8.1-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
+        "version": "3.8.2-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
         "gdrive_connected": gdrive_configured,
         "gemini_connected": gemini_configured,
         "twelvedata_connected": twelvedata_configured
