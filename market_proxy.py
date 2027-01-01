@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.7-TwelveData-Tradegate-GDrive-Gemini")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
 
 app.add_middleware(
     CORSMiddleware,
@@ -211,7 +211,6 @@ def parse_german_float(val) -> float | None:
         return None
 
 def lookup_openfigi_backend(identifier: str) -> dict:
-    """Übersetzt jede ISIN oder WKN über Bloomberg OpenFIGI in offiziellen Namen und Ticker."""
     clean = identifier.strip().upper()
     if len(clean) == 12 and clean[:2].isalpha():
         payload = [{"idType": "ID_ISIN", "idValue": clean}]
@@ -262,7 +261,6 @@ def lookup_openfigi_backend(identifier: str) -> dict:
         return {}
 
 def fetch_tradegate_quote(isin: str) -> dict | None:
-    """Fragt Live-Euro-Kurse direkt von Tradegate (07:30 - 22:00 Uhr) ab."""
     if not isin or len(isin) != 12:
         return None
     try:
@@ -309,7 +307,6 @@ def fetch_tradegate_quote(isin: str) -> dict | None:
         return None
 
 def yahoo_search_metadata(query: str) -> dict:
-    """Sucht über die Yahoo-Search-API nach offiziellem Namen, ISIN und Ticker."""
     try:
         url = f"https://query2.finance.yahoo.com/v1/finance/search?q={requests.utils.quote(query)}&quotesCount=5&newsCount=0"
         r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
@@ -356,7 +353,6 @@ def fetch_single_quote(identifier: str):
     orig_id = identifier.strip().upper()
     sec = resolve_security_info(orig_id)
 
-    # 1. Primär: Tradegate Live-Kurs in EUR (07:30 - 22:00 Uhr), falls ISIN bekannt
     if sec.get("isin"):
         tg_res = fetch_tradegate_quote(sec["isin"])
         if tg_res and tg_res.get("status") == "success":
@@ -364,7 +360,6 @@ def fetch_single_quote(identifier: str):
             tg_res["symbol"] = sec.get("yahoo") or orig_id
             return orig_id, tg_res
 
-    # 2. Sekundär: Yahoo Finance Fallback
     yahoo_sym = sec.get("yahoo") or orig_id
     try:
         ticker = yf.Ticker(yahoo_sym)
@@ -488,41 +483,110 @@ def _fetch_twelvedata_closes(sym: str, safe_range: str) -> tuple[list[float], st
     return closes, cur, name
 
 # ==========================================
-# GEMINI KI-BEWERTUNG (MIT GOOGLE SEARCH GROUNDING)
+# GEMINI KI-BEWERTUNG (BOTTOM-UP / EUR-SICHT)
 # ==========================================
-def call_gemini_api_server(prompt_text: str) -> dict | None:
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
+def _extract_json_object(raw_text: str) -> dict | None:
+    if not raw_text:
+        return None
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`")
+        if cleaned.lower().startswith("json"):
+            cleaned = cleaned[4:].strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start:end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
         return None
 
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
+def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) -> tuple[dict | None, int, str]:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None, 503, "GEMINI_API_KEY ist auf dem Render-Server noch nicht hinterlegt."
+
+    models_to_try = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    last_status = 502
+    last_detail = "Gemini API lieferte keine gültige Antwort."
+
+    system_instruction = (
+        "Du bist ein strenger Aktienanalyst aus Sicht eines EUR-Anlegers. "
+        "Vermeide Standardfloskeln. Nenne konkrete Zahlen/Annahmen und markiere fehlende Daten als 'nicht belegt'. "
+        "Antworte AUSSCHLIESSLICH als valides JSON mit den Schlüsseln: "
+        "aiScore (0-10), aiVerdict, aiConfidence, whySummary, "
+        "bottomUp: {company, industry, sector, region, macroEur, summary}."
+    )
+
+    ctx_line = json.dumps(eur_context or {}, ensure_ascii=False)
+    full_prompt = f"{system_instruction}\nKontext (EUR): {ctx_line}\nAufgabe: {prompt_text}"
+
     for model_name in models_to_try:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            url = (
+                f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
+                f"{model_name}:generateContent?key={urllib.parse.quote(api_key)}"
+            )
             payload = {
-                "contents": [{"parts": [{"text": prompt_text}]}],
-                "tools": [{"google_search": {}}],
+                "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.25,
-                    "maxOutputTokens": 1200
-                }
+                    "temperature": 0.2,
+                    "maxOutputTokens": 1400,
+                    "responseMimeType": "application/json",
+                },
             }
-            r = requests.post(url, json=payload, timeout=18)
+            r = requests.post(url, json=payload, timeout=25)
+            last_status = r.status_code
             if not r.ok:
-                logger.warning("Gemini API (%s) HTTP %s: %s", model_name, r.status_code, r.text[:200])
+                last_detail = f"Gemini HTTP {r.status_code} ({model_name}): {r.text[:200]}"
+                logger.warning(last_detail)
                 continue
 
             data = r.json()
             candidates = data.get("candidates", [])
             if not candidates:
+                last_detail = f"Keine Candidates von {model_name}."
                 continue
+
             parts = candidates[0].get("content", {}).get("parts", [])
             text_out = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-            if text_out:
-                return {"text": text_out, "model": model_name}
+            if not text_out:
+                last_detail = f"Leere Antwort von {model_name}."
+                continue
+
+            parsed = _extract_json_object(text_out)
+            bottom_up = parsed.get("bottomUp") if isinstance(parsed, dict) else None
+            if not isinstance(bottom_up, dict):
+                bottom_up = {
+                    "company": text_out[:400],
+                    "industry": "Nicht separat strukturiert – Rohantwort prüfen.",
+                    "sector": "Nicht separat strukturiert – Rohantwort prüfen.",
+                    "region": "Nicht separat strukturiert – Rohantwort prüfen.",
+                    "macroEur": "EUR/USD- und Quellensteuer-Einfluss aus Rohantwort prüfen.",
+                    "summary": (parsed or {}).get("whySummary") or text_out[:300],
+                }
+
+            return {
+                "model": model_name,
+                "text": text_out,
+                "aiScore": (parsed or {}).get("aiScore"),
+                "aiVerdict": (parsed or {}).get("aiVerdict"),
+                "aiConfidence": (parsed or {}).get("aiConfidence"),
+                "whySummary": (parsed or {}).get("whySummary"),
+                "bottomUp": bottom_up,
+            }, 200, "ok"
+        except requests.Timeout:
+            last_status = 504
+            last_detail = f"Timeout bei {model_name}."
+            logger.warning(last_detail)
         except Exception as e:
-            logger.warning("Gemini Request Fehler (%s): %s", model_name, e)
-    return None
+            last_status = 502
+            last_detail = f"Fehler bei {model_name}: {e}"
+            logger.warning(last_detail)
+
+    return None, last_status, last_detail
 
 # ==========================================
 # API ENDPUNKTE
@@ -535,7 +599,7 @@ def health_check():
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.7-TwelveData-Tradegate-GDrive-Gemini",
+        "version": "3.8-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
         "gdrive_connected": gdrive_configured,
         "gemini_connected": gemini_configured,
         "twelvedata_connected": twelvedata_configured
@@ -543,7 +607,7 @@ def health_check():
 
 @app.post("/gemini-analyze")
 async def gemini_analyze(request: Request):
-    """Führt im Hintergrund die Gemini-Aktienbewertung inkl. Google-Search-Grounding aus."""
+    """Führt im Hintergrund die strukturierte Bottom-up-Aktienbewertung (EUR-Sicht) aus."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(
@@ -552,20 +616,38 @@ async def gemini_analyze(request: Request):
         )
 
     payload = await request.json()
-    prompt_text = payload.get("prompt", "").strip()
+    ticker = str(payload.get("ticker", "")).strip()
+    name = str(payload.get("name", ticker)).strip()
+    prompt_text = str(payload.get("prompt", "")).strip()
     if not prompt_text:
-        ticker = payload.get("ticker", "")
-        name = payload.get("name", ticker)
-        prompt_text = f"Analysiere die Aktie {name} ({ticker}) fundamental, technisch und nachrichtenseitig."
+        prompt_text = (
+            f"Bottom-up-Analyse für {name} ({ticker}) aus EUR-Anleger-Sicht: "
+            "1. Unternehmen & Zahlen, 2. Branche & Burggraben, 3. Sektor & Wertschöpfung, "
+            "4. Region & Regulierung, 5. Makro & EUR-FX, 6. Abschluss-Synthese."
+        )
 
-    res = call_gemini_api_server(prompt_text)
+    eur_context = {
+        "ticker": ticker,
+        "name": name,
+        "currency": payload.get("currency"),
+        "priceEur": payload.get("priceEur"),
+        "sector": payload.get("sector"),
+    }
+
+    res, status_code, detail = call_gemini_api_server(prompt_text, eur_context=eur_context)
     if not res:
-        raise HTTPException(status_code=502, detail="Gemini API lieferte keine gültige Antwort.")
+        http_status = 429 if status_code == 429 else (504 if status_code == 504 else 502)
+        raise HTTPException(status_code=http_status, detail=detail)
 
     return {
         "status": "success",
         "model": res["model"],
-        "text": res["text"]
+        "text": res["text"],
+        "aiScore": res["aiScore"],
+        "aiVerdict": res["aiVerdict"],
+        "aiConfidence": res["aiConfidence"],
+        "whySummary": res["whySummary"],
+        "bottomUp": res["bottomUp"],
     }
 
 @app.post("/save-portfolio")
@@ -735,7 +817,6 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         if cand and cand.upper() not in yf_candidates:
             yf_candidates.append(cand.upper())
 
-    # 1. Primär bei Tageskerzen: Twelve Data (falls Key gesetzt)
     if safe_interval == "1d" and TWELVEDATA_API_KEY:
         for sym in td_candidates:
             try:
@@ -758,7 +839,6 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
             except Exception as ex:
                 logger.warning("TwelveData History-Fehler für %s (%s): %s", clean, sym, ex)
 
-    # 2. Fallback: yfinance
     for sym in yf_candidates:
         try:
             t = yf.Ticker(sym)
