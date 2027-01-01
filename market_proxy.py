@@ -1,7 +1,9 @@
 import os
 import io
 import json
+import time
 import logging
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.5-Tradegate-GDrive-Gemini")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.6-TwelveData-Tradegate-GDrive-Gemini")
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,6 +31,11 @@ app.add_middleware(
 PORTFOLIO_FILE = os.path.join(os.path.dirname(__file__), "portfolio_store.json")
 DRIVE_FILENAME = "portfolio_store.json"
 DEFAULT_GDRIVE_FOLDER_ID = "1Ty79vWzXZFJXU0MBakNoVyoFW3SVTef_"
+
+# Historien-Cache & Twelve-Data-Konfiguration
+TWELVEDATA_API_KEY = os.getenv("TWELVEDATA_API_KEY", "").strip()
+HISTORY_CACHE_TTL_SEC = int(os.getenv("HISTORY_CACHE_TTL_SEC", "3600"))
+_HISTORY_CACHE: dict[str, tuple[float, dict]] = {}
 
 # Stammdaten-Mapping: WKN / Ticker / Alias -> ISIN + Offizieller Name + Yahoo-Fallback
 SECURITY_MASTER_DB = {
@@ -403,6 +410,76 @@ def fetch_single_quote(identifier: str):
         return orig_id, {"status": "error", "message": str(ex)}
 
 # ==========================================
+# HISTORIE-CACHE & TWELVE DATA HELFER
+# ==========================================
+def _history_cache_get(key: str) -> dict | None:
+    entry = _HISTORY_CACHE.get(key)
+    if not entry:
+        return None
+    ts, payload = entry
+    if (time.time() - ts) > HISTORY_CACHE_TTL_SEC:
+        _HISTORY_CACHE.pop(key, None)
+        return None
+    return payload
+
+def _history_cache_set(key: str, payload: dict) -> None:
+    if len(_HISTORY_CACHE) > 500:
+        oldest = next(iter(_HISTORY_CACHE))
+        _HISTORY_CACHE.pop(oldest, None)
+    _HISTORY_CACHE[key] = (time.time(), payload)
+
+def _fetch_twelvedata_closes(sym: str, safe_range: str) -> tuple[list[float], str, str] | None:
+    if not TWELVEDATA_API_KEY:
+        return None
+
+    range_to_size = {
+        "1mo": 30,
+        "3mo": 90,
+        "6mo": 140,
+        "1y": 260,
+        "2y": 520,
+        "5y": 1300,
+    }
+    outputsize = range_to_size.get(safe_range, 260)
+
+    td_symbol = sym
+    exchange_param = ""
+    if sym.endswith(".DE"):
+        td_symbol = sym[:-3]
+        exchange_param = "&exchange=XETR"
+
+    url = (
+        f"https://api.twelvedata.com/time_series"
+        f"?symbol={urllib.parse.quote(td_symbol)}{exchange_param}"
+        f"&interval=1day&outputsize={outputsize}"
+        f"&apikey={urllib.parse.quote(TWELVEDATA_API_KEY)}"
+    )
+
+    resp = requests.get(url, headers={"User-Agent": "MarketDeskProxy/1.0"}, timeout=12)
+    if not resp.ok:
+        return None
+    data = resp.json()
+    if data.get("status") != "ok" or not isinstance(data.get("values"), list):
+        return None
+
+    closes: list[float] = []
+    for row in reversed(data["values"]):
+        try:
+            val = float(row["close"])
+            if val > 0:
+                closes.append(round(val, 4))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    if len(closes) < 30:
+        return None
+
+    meta = data.get("meta") or {}
+    cur = str(meta.get("currency") or ("EUR" if sym.endswith(".DE") else "USD")).upper()
+    name = str(meta.get("name") or sym)
+    return closes, cur, name
+
+# ==========================================
 # GEMINI KI-BEWERTUNG (MIT GOOGLE SEARCH GROUNDING)
 # ==========================================
 def call_gemini_api_server(prompt_text: str) -> dict | None:
@@ -446,12 +523,14 @@ def call_gemini_api_server(prompt_text: str) -> dict | None:
 def health_check():
     gdrive_configured = bool(os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip())
     gemini_configured = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    twelvedata_configured = bool(TWELVEDATA_API_KEY)
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.5-Tradegate-GDrive-Gemini",
+        "version": "3.6-TwelveData-Tradegate-GDrive-Gemini",
         "gdrive_connected": gdrive_configured,
-        "gemini_connected": gemini_configured
+        "gemini_connected": gemini_configured,
+        "twelvedata_connected": twelvedata_configured
     }
 
 @app.post("/gemini-analyze")
@@ -613,8 +692,18 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
     if not clean:
         raise HTTPException(status_code=400, detail="Keine Query angegeben")
 
+    valid_ranges = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
+    valid_intervals = {"1d", "1wk"}
+    safe_range = range if range in valid_ranges else "1y"
+    safe_interval = interval if interval in valid_intervals else "1d"
+
+    cache_key = f"{clean}:{safe_range}:{safe_interval}"
+    cached = _history_cache_get(cache_key)
+    if cached:
+        return {**cached, "cached": True}
+
     sec = resolve_security_info(clean)
-    candidates = []
+    candidates: list[str] = []
     for cand in [
         sec.get("yahoo"),
         clean if not (len(clean) == 12 and clean[:2].isalpha()) else None,
@@ -623,11 +712,30 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         if cand and cand.upper() not in candidates:
             candidates.append(cand.upper())
 
-    valid_ranges = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
-    valid_intervals = {"1d", "1wk"}
-    safe_range = range if range in valid_ranges else "1y"
-    safe_interval = interval if interval in valid_intervals else "1d"
+    # 1. Primär bei Tageskerzen: Twelve Data (falls Key gesetzt)
+    if safe_interval == "1d" and TWELVEDATA_API_KEY:
+        for sym in candidates:
+            try:
+                td = _fetch_twelvedata_closes(sym, safe_range)
+                if td:
+                    closes, cur, td_name = td
+                    payload = {
+                        "ok": True,
+                        "query": clean,
+                        "symbol": sym,
+                        "name": sec.get("name") or td_name or sym,
+                        "isin": sec.get("isin"),
+                        "wkn": sec.get("wkn"),
+                        "currency": cur,
+                        "closes": closes,
+                        "source": "twelvedata",
+                    }
+                    _history_cache_set(cache_key, payload)
+                    return payload
+            except Exception as ex:
+                logger.warning("TwelveData History-Fehler für %s (%s): %s", clean, sym, ex)
 
+    # 2. Fallback: yfinance
     for sym in candidates:
         try:
             t = yf.Ticker(sym)
@@ -640,25 +748,20 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
                 continue
 
             cur = "EUR" if sym.endswith(".DE") else "USD"
+            raw_cur = ""
             try:
                 fast_cur = getattr(t.fast_info, "currency", None)
                 if fast_cur:
-                    cur = str(fast_cur).upper()
+                    raw_cur = str(fast_cur)
+                    cur = raw_cur.upper()
             except Exception:
                 pass
 
-            if cur == "GBP" and any(c < 5 for c in closes[:5]) is False:
-                pass
-            raw_cur = ""
-            try:
-                raw_cur = str(getattr(t.fast_info, "currency", "") or "")
-            except Exception:
-                raw_cur = ""
             if raw_cur == "GBp":
                 closes = [round(c / 100.0, 4) for c in closes]
                 cur = "GBP"
 
-            return {
+            payload = {
                 "ok": True,
                 "query": clean,
                 "symbol": sym,
@@ -669,6 +772,8 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
                 "closes": closes,
                 "source": "yfinance-proxy",
             }
+            _history_cache_set(cache_key, payload)
+            return payload
         except Exception as ex:
             logger.warning("History-Fehler für %s (%s): %s", clean, sym, ex)
 
@@ -681,5 +786,10 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         "wkn": sec.get("wkn"),
         "currency": "EUR" if (candidates and candidates[0].endswith(".DE")) else "USD",
         "closes": [],
-        "source": "yfinance-proxy",
+        "source": "history-fallback",
     }
+```[cite: 17]
+
+### Nach dem Push kurz prüfen
+1. In Render unter **Environment** `TWELVEDATA_API_KEY` eintragen (und optional `HISTORY_CACHE_TTL_SEC=3600`).
+2. Nach dem Deploy `[https://trading-proxy-j5c5.onrender.com/](https://trading-proxy-j5c5.onrender.com/)` aufrufen und prüfen, ob `"twelvedata_connected": true` zurückkommt[cite: 17].
