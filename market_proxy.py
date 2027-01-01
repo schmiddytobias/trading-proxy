@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8.1-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
 
 app.add_middleware(
     CORSMiddleware,
@@ -505,8 +505,8 @@ def _extract_json_object(raw_text: str) -> dict | None:
 
 def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) -> tuple[dict | None, int, str]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return None, 503, "GEMINI_API_KEY ist auf dem Render-Server noch nicht hinterlegt."
+    if not api_key or any(c.isspace() for c in api_key):
+        return None, 503, "GEMINI_API_KEY ist auf dem Render-Server leer oder enthält Leerzeichen."
 
     models_to_try = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
     last_status = 502
@@ -525,10 +525,7 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
 
     for model_name in models_to_try:
         try:
-            url = (
-                f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)"
-                f"{model_name}:generateContent?key={urllib.parse.quote(api_key)}"
-            )
+            url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent"
             payload = {
                 "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
@@ -537,7 +534,12 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
                     "responseMimeType": "application/json",
                 },
             }
-            r = requests.post(url, json=payload, timeout=25)
+            r = requests.post(
+                url,
+                params={"key": api_key},
+                json=payload,
+                timeout=25,
+            )
             last_status = r.status_code
             if not r.ok:
                 last_detail = f"Gemini HTTP {r.status_code} ({model_name}): {r.text[:200]}"
@@ -599,7 +601,7 @@ def health_check():
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.8-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
+        "version": "3.8.1-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
         "gdrive_connected": gdrive_configured,
         "gemini_connected": gemini_configured,
         "twelvedata_connected": twelvedata_configured
