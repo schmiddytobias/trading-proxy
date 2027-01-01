@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8.2-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.8.3-TwelveData-Tradegate-GDrive-Gemini-BottomUp")
 
 app.add_middleware(
     CORSMiddleware,
@@ -513,24 +513,40 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
     last_detail = "Gemini API lieferte keine gültige Antwort."
 
     system_instruction = (
-        "Du bist ein strenger Aktienanalyst aus Sicht eines EUR-Anlegers. "
-        "Vermeide Standardfloskeln. Nenne konkrete Zahlen/Annahmen und markiere fehlende Daten als 'nicht belegt'. "
-        "Antworte AUSSCHLIESSLICH als valides JSON mit den Schlüsseln: "
-        "aiScore (0-10), aiVerdict, aiConfidence, whySummary, "
-        "bottomUp: {company, industry, sector, region, macroEur, summary}."
+        "Du bist ein strenger Aktienanalyst und Investment-Committee-Referent aus Sicht eines EUR-Anlegers. "
+        "Vermeide Floskeln, Marketing-Sprache und Wiederholungen zwischen den Abschnitten. "
+        "Arbeite strikt faktenbasiert: Nenne konkrete Zahlen, Bewertungs-/Bilanz-Annahmen, Margen- und FX-Logik. "
+        "Kennzeichne fehlende oder nicht belegte Kennzahlen zwingend als 'nicht belegt' statt zu raten. "
+        "Antworte AUSSCHLIESSLICH als valides JSON mit exakt diesen Schlüsseln: "
+        "aiScore (Zahl 0-10), aiVerdict (kurzes Fazit), aiConfidence (Zahl 0-10 oder 'niedrig'/'mittel'/'hoch'), "
+        "whySummary (3-5 Sätze Kernthese inklusive Haupt-Chance und Haupt-Risiko), "
+        "bottomUp: {"
+        "company (3-5 Sätze: Geschäftsmodell, Umsatz-/FCF-Qualität, Verschuldung/Bilanz, Dividenden-/Ausschüttungsdeckung, 'nicht belegt'-Lücken), "
+        "industry (3-5 Sätze: Burggraben-Mechanismus, Preissetzungsmacht, stärkstes Gegenargument / Erosionsrisiko), "
+        "sector (3-5 Sätze: Wertschöpfungskette, Margentreiber, Capex-Intensität, Engpässe), "
+        "region (3-5 Sätze: Rechtsraum, Regulierung, Quellensteuer/Steuerreibung, politische Risiken), "
+        "macroEur (3-5 Sätze: USD/EUR- bzw. FX-Sensitivität, Zinsumfeld, Hedging-Abwägung vs. Kosten), "
+        "summary (3-5 Sätze: Base/Bull-Einordnung, Tranchen-/Einstiegslogik, konkretes Abbruchkriterium / Kill-Switch)"
+        "}, "
+        "bullCase (2-3 Sätze), bearCase (2-3 Sätze), killCriteria (1-2 Sätze)."
     )
 
     ctx_line = json.dumps(eur_context or {}, ensure_ascii=False)
-    full_prompt = f"{system_instruction}\nKontext (EUR): {ctx_line}\nAufgabe: {prompt_text}"
+    full_prompt = (
+        f"{system_instruction}\n"
+        f"Kontext (EUR & Rohdaten): {ctx_line}\n"
+        f"Aufgabe: {prompt_text}\n"
+        f"Anforderung an Tiefe: Jeder bottomUp-Wert muss eigenständig sein und darf NICHT wortgleich whySummary wiederholen."
+    )
 
     for model_name in models_to_try:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model_name}:generateContent"
             payload = {
                 "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.2,
-                    "maxOutputTokens": 1400,
+                    "temperature": 0.25,
+                    "maxOutputTokens": 2800,
                     "responseMimeType": "application/json",
                 },
             }
@@ -538,9 +554,9 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
                 url,
                 params={"key": api_key},
                 json=payload,
-                timeout=25,
+                timeout=35,
             )
-            
+
             last_status = r.status_code
             if not r.ok:
                 last_detail = f"Gemini HTTP {r.status_code} ({model_name}): {r.text[:200]}"
@@ -563,12 +579,12 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
             bottom_up = parsed.get("bottomUp") if isinstance(parsed, dict) else None
             if not isinstance(bottom_up, dict):
                 bottom_up = {
-                    "company": text_out[:400],
+                    "company": text_out[:500],
                     "industry": "Nicht separat strukturiert – Rohantwort prüfen.",
                     "sector": "Nicht separat strukturiert – Rohantwort prüfen.",
                     "region": "Nicht separat strukturiert – Rohantwort prüfen.",
                     "macroEur": "EUR/USD- und Quellensteuer-Einfluss aus Rohantwort prüfen.",
-                    "summary": (parsed or {}).get("whySummary") or text_out[:300],
+                    "summary": (parsed or {}).get("whySummary") or text_out[:400],
                 }
 
             return {
@@ -578,6 +594,9 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
                 "aiVerdict": (parsed or {}).get("aiVerdict"),
                 "aiConfidence": (parsed or {}).get("aiConfidence"),
                 "whySummary": (parsed or {}).get("whySummary"),
+                "bullCase": (parsed or {}).get("bullCase"),
+                "bearCase": (parsed or {}).get("bearCase"),
+                "killCriteria": (parsed or {}).get("killCriteria"),
                 "bottomUp": bottom_up,
             }, 200, "ok"
         except requests.Timeout:
@@ -602,7 +621,7 @@ def health_check():
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.8.2-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
+        "version": "3.8.3-TwelveData-Tradegate-GDrive-Gemini-BottomUp",
         "gdrive_connected": gdrive_configured,
         "gemini_connected": gemini_configured,
         "twelvedata_connected": twelvedata_configured
@@ -632,6 +651,7 @@ async def gemini_analyze(request: Request):
     eur_context = {
         "ticker": ticker,
         "name": name,
+        "isin": payload.get("isin"),
         "currency": payload.get("currency"),
         "priceEur": payload.get("priceEur"),
         "sector": payload.get("sector"),
@@ -650,6 +670,9 @@ async def gemini_analyze(request: Request):
         "aiVerdict": res["aiVerdict"],
         "aiConfidence": res["aiConfidence"],
         "whySummary": res["whySummary"],
+        "bullCase": res["bullCase"],
+        "bearCase": res["bearCase"],
+        "killCriteria": res["killCriteria"],
         "bottomUp": res["bottomUp"],
     }
 
