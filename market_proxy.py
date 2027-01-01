@@ -525,7 +525,7 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
 
     for model_name in models_to_try:
         try:
-           url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             payload = {
                 "contents": [{"parts": [{"text": full_prompt}]}],
                 "generationConfig": {
@@ -540,6 +540,7 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
                 json=payload,
                 timeout=25,
             )
+            
             last_status = r.status_code
             if not r.ok:
                 last_detail = f"Gemini HTTP {r.status_code} ({model_name}): {r.text[:200]}"
