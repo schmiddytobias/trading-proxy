@@ -508,7 +508,7 @@ def call_gemini_api_server(prompt_text: str, eur_context: dict | None = None) ->
     if not api_key or any(c.isspace() for c in api_key):
         return None, 503, "GEMINI_API_KEY ist auf dem Render-Server leer oder enthält Leerzeichen."
 
-    models_to_try = ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
     last_status = 502
     last_detail = "Gemini API lieferte keine gültige Antwort."
 
