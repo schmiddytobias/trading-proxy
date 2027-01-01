@@ -788,8 +788,3 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         "closes": [],
         "source": "history-fallback",
     }
-```[cite: 17]
-
-### Nach dem Push kurz prüfen
-1. In Render unter **Environment** `TWELVEDATA_API_KEY` eintragen (und optional `HISTORY_CACHE_TTL_SEC=3600`).
-2. Nach dem Deploy `[https://trading-proxy-j5c5.onrender.com/](https://trading-proxy-j5c5.onrender.com/)` aufrufen und prüfen, ob `"twelvedata_connected": true` zurückkommt[cite: 17].
