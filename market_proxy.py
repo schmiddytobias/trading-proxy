@@ -17,7 +17,7 @@ from googleapiclient.http import MediaIoBaseUpload, MediaIoBaseDownload
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("market-proxy")
 
-app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.6-TwelveData-Tradegate-GDrive-Gemini")
+app = FastAPI(title="Market Desk Proxy & Cloud Engine", version="3.7-TwelveData-Tradegate-GDrive-Gemini")
 
 app.add_middleware(
     CORSMiddleware,
@@ -457,9 +457,17 @@ def _fetch_twelvedata_closes(sym: str, safe_range: str) -> tuple[list[float], st
 
     resp = requests.get(url, headers={"User-Agent": "MarketDeskProxy/1.0"}, timeout=12)
     if not resp.ok:
+        logger.warning("TwelveData HTTP %s für %s", resp.status_code, td_symbol)
         return None
     data = resp.json()
     if data.get("status") != "ok" or not isinstance(data.get("values"), list):
+        logger.warning(
+            "TwelveData kein Treffer für %s (exchange=%s): code=%s message=%s",
+            td_symbol,
+            exchange_param or "default",
+            data.get("code"),
+            data.get("message"),
+        )
         return None
 
     closes: list[float] = []
@@ -527,7 +535,7 @@ def health_check():
     return {
         "status": "online",
         "service": "Market Desk Proxy & Cloud Engine",
-        "version": "3.6-TwelveData-Tradegate-GDrive-Gemini",
+        "version": "3.7-TwelveData-Tradegate-GDrive-Gemini",
         "gdrive_connected": gdrive_configured,
         "gemini_connected": gemini_configured,
         "twelvedata_connected": twelvedata_configured
@@ -703,18 +711,33 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         return {**cached, "cached": True}
 
     sec = resolve_security_info(clean)
-    candidates: list[str] = []
-    for cand in [
+    db_keys = [
+        k for k, v in SECURITY_MASTER_DB.items()
+        if sec.get("isin") and v.get("isin") == sec.get("isin")
+        and len(k) <= 6 and k.isalpha()
+    ]
+
+    td_candidates: list[str] = []
+    for cand in db_keys + [
         sec.get("yahoo"),
         clean if not (len(clean) == 12 and clean[:2].isalpha()) else None,
         sec.get("yahoo").split(".")[0] if sec.get("yahoo") and "." in sec.get("yahoo") else None,
     ]:
-        if cand and cand.upper() not in candidates:
-            candidates.append(cand.upper())
+        if cand and cand.upper() not in td_candidates:
+            td_candidates.append(cand.upper())
+
+    yf_candidates: list[str] = []
+    for cand in [
+        sec.get("yahoo"),
+        clean if not (len(clean) == 12 and clean[:2].isalpha()) else None,
+        sec.get("yahoo").split(".")[0] if sec.get("yahoo") and "." in sec.get("yahoo") else None,
+    ] + db_keys:
+        if cand and cand.upper() not in yf_candidates:
+            yf_candidates.append(cand.upper())
 
     # 1. Primär bei Tageskerzen: Twelve Data (falls Key gesetzt)
     if safe_interval == "1d" and TWELVEDATA_API_KEY:
-        for sym in candidates:
+        for sym in td_candidates:
             try:
                 td = _fetch_twelvedata_closes(sym, safe_range)
                 if td:
@@ -736,7 +759,7 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
                 logger.warning("TwelveData History-Fehler für %s (%s): %s", clean, sym, ex)
 
     # 2. Fallback: yfinance
-    for sym in candidates:
+    for sym in yf_candidates:
         try:
             t = yf.Ticker(sym)
             hist = t.history(period=safe_range, interval=safe_interval)
@@ -777,14 +800,15 @@ def get_history(query: str = "", range: str = "1y", interval: str = "1d"):
         except Exception as ex:
             logger.warning("History-Fehler für %s (%s): %s", clean, sym, ex)
 
+    fallback_sym = yf_candidates[0] if yf_candidates else clean
     return {
         "ok": False,
         "query": clean,
-        "symbol": candidates[0] if candidates else clean,
+        "symbol": fallback_sym,
         "name": sec.get("name") or clean,
         "isin": sec.get("isin"),
         "wkn": sec.get("wkn"),
-        "currency": "EUR" if (candidates and candidates[0].endswith(".DE")) else "USD",
+        "currency": "EUR" if fallback_sym.endswith(".DE") else "USD",
         "closes": [],
         "source": "history-fallback",
     }
